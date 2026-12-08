@@ -4,6 +4,8 @@ import { Hono } from 'hono';
 import { allowExpoGo, auth } from './auth';
 import { db } from './db/client';
 import { cars, logs } from './db/schema';
+import { getVoiceQuota, refundVoiceUse, reserveVoiceUse, VOICE_DAILY_LIMIT } from './quota';
+import { MAX_AUDIO_BYTES, VoiceError, voiceToLogs } from './voice';
 
 type Vars = { userId: string };
 
@@ -87,6 +89,40 @@ app.post('/api/me/logs', async (c) => {
     });
   return c.json({ log: stripNulls(row) }, 201);
 });
+
+/** Voice note (multipart field "audio") → draft entries for the user to confirm. Saves nothing. */
+app.post('/api/me/voice', async (c) => {
+  const body = await c.req.parseBody().catch(() => null);
+  const audio = body?.audio;
+  if (!(audio instanceof File) || audio.size === 0) return c.json({ error: 'Enregistrement manquant' }, 400);
+  if (audio.size > MAX_AUDIO_BYTES) return c.json({ error: 'Enregistrement trop long (20 secondes max.)' }, 400);
+
+  // Daily quota, taken before OpenAI is called.
+  const userId = c.get('userId');
+  const reserved = await reserveVoiceUse(userId);
+  if (!reserved) {
+    return c.json(
+      {
+        error: `Limite atteinte : ${VOICE_DAILY_LIMIT} messages vocaux par jour. Réessayez demain ou ajoutez l’entrée à la main.`,
+        quota: await getVoiceQuota(userId),
+      },
+      429,
+    );
+  }
+
+  try {
+    return c.json({ ...(await voiceToLogs(audio)), quota: reserved.quota });
+  } catch (e) {
+    // "No speech heard" (422) still cost an OpenAI call, so it counts; other failures are refunded.
+    if (!(e instanceof VoiceError && e.status === 422)) await refundVoiceUse(userId, reserved.day).catch(() => {});
+    if (e instanceof VoiceError) return c.json({ error: e.message }, e.status);
+    console.error('voice failed', e);
+    return c.json({ error: 'Erreur lors de l’analyse vocale' }, 500);
+  }
+});
+
+/** How many voice notes the user has left today. */
+app.get('/api/me/voice/quota', async (c) => c.json(await getVoiceQuota(c.get('userId'))));
 
 app.delete('/api/me/logs/:id', async (c) => {
   const userId = c.get('userId');

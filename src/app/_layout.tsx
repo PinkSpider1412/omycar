@@ -37,6 +37,7 @@ function RootStack() {
       <Stack.Protected guard={signedIn && needsOnboarding === false}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="ajouter" options={{ presentation: 'modal', title: 'Ajouter' }} />
+        <Stack.Screen name="vocal" options={{ presentation: 'modal', title: 'Chat' }} />
       </Stack.Protected>
 
       {/* Signed in, no car yet: onboarding comes first. */}

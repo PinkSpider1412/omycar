@@ -8,6 +8,13 @@
       "when": 1796677230222,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796770779406,
+      "tag": "0001_voice_usage",
+      "breakpoints": true
     }
   ]
 }

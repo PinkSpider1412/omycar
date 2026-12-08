@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { GlassMic } from '@/components/glass-mic';
 import { Colors, TAB_BAR_HEIGHT } from '@/constants/theme';
 import { LOG_META, LOG_TYPES, type LogType } from '@/store/car-store';
 
@@ -13,7 +14,7 @@ const FAB_LEFT = 20;
 
 /**
  * Floating + button, bottom-left above the nav bar. It lives in the tabs layout,
- * so it stays on screen when switching tabs. Tapping it opens the 4 categories.
+ * so it stays on screen when switching tabs. Tapping it opens voice "Chat" + the 4 categories.
  */
 export function AddFab() {
   const insets = useSafeAreaInsets();
@@ -39,6 +40,21 @@ export function AddFab() {
         <Pressable style={styles.backdrop} onPress={() => setOpen(false)} accessibilityLabel="Fermer" />
 
         <View style={[styles.menu, { bottom: bottom + FAB_SIZE + 14 }]}>
+          {/* Voice logging: speak in darija or French, the AI fills the entries. */}
+          <Pressable
+            onPress={() => {
+              setOpen(false);
+              router.push('/vocal');
+            }}
+            accessibilityLabel="Chat : ajouter à la voix"
+            style={({ pressed }) => [styles.option, pressed && { opacity: 0.7 }]}>
+            <GlassMic />
+            <View style={styles.optionLabel}>
+              <Text style={styles.optionText}>Chat</Text>
+              <Text style={styles.optionHint}>Darija ou français</Text>
+            </View>
+          </Pressable>
+
           {LOG_TYPES.map((type) => {
             const meta = LOG_META[type];
             return (
@@ -115,4 +131,5 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   optionText: { fontSize: 15, fontWeight: '600', color: Colors.text },
+  optionHint: { fontSize: 11, color: Colors.muted, marginTop: 1 },
 });

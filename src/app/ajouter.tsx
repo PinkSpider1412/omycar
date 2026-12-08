@@ -3,12 +3,10 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { Field, parseNumber, PrimaryButton } from '@/components/form';
+import { PrimaryButton } from '@/components/form';
+import { emptyDraft, LogFields, validateDraft, type LogDraft, type LogErrors } from '@/components/log-fields';
 import { Colors } from '@/constants/theme';
-import { parseFR, todayFR } from '@/lib/dates';
 import { LOG_META, LOG_TYPES, useCarStore, type LogType } from '@/store/car-store';
-
-type Errors = Partial<Record<'date' | 'km' | 'amount' | 'liters' | 'note', string>>;
 
 export default function AjouterScreen() {
   const params = useLocalSearchParams<{ type?: string }>();
@@ -16,46 +14,19 @@ export default function AjouterScreen() {
   const meta = LOG_META[type];
   const { addLog } = useCarStore();
 
-  const [date, setDate] = useState(todayFR());
-  const [km, setKm] = useState('');
-  const [amount, setAmount] = useState('');
-  const [liters, setLiters] = useState('');
-  const [note, setNote] = useState('');
-  const [errors, setErrors] = useState<Errors>({});
+  const [draft, setDraft] = useState<LogDraft>(() => emptyDraft(type));
+  const [errors, setErrors] = useState<LogErrors>({});
   const [saving, setSaving] = useState(false);
 
   const save = async () => {
     if (saving) return;
-    const next: Errors = {};
-    const isoDate = parseFR(date);
-    if (!isoDate) next.date = 'Date invalide (JJ/MM/AAAA)';
-
-    const checkNumber = (key: 'km' | 'amount' | 'liters', raw: string) => {
-      const rule = meta.fields[key];
-      if (rule === 'hidden') return undefined;
-      const n = parseNumber(raw);
-      if (n === undefined && rule === 'required') next[key] = 'Champ obligatoire';
-      else if (Number.isNaN(n)) next[key] = 'Nombre invalide';
-      return n;
-    };
-    const kmValue = checkNumber('km', km);
-    const amountValue = checkNumber('amount', amount);
-    const litersValue = checkNumber('liters', liters);
-    if (meta.fields.note === 'required' && note.trim() === '') next.note = 'Champ obligatoire';
-
+    const { errors: next, log } = validateDraft(draft);
     setErrors(next);
-    if (Object.keys(next).length > 0 || !isoDate) return;
+    if (!log) return;
 
     setSaving(true);
     try {
-      await addLog({
-        type,
-        date: isoDate,
-        km: kmValue,
-        amount: amountValue,
-        liters: litersValue,
-        note: meta.fields.note === 'hidden' ? undefined : note.trim() || undefined,
-      });
+      await addLog(log);
       router.back();
     } catch (e) {
       Alert.alert('Enregistrement impossible', e instanceof Error ? e.message : 'Réessayez.');
@@ -63,9 +34,6 @@ export default function AjouterScreen() {
       setSaving(false);
     }
   };
-
-  const show = (key: keyof typeof meta.fields) => meta.fields[key] !== 'hidden';
-  const required = (key: keyof typeof meta.fields) => meta.fields[key] === 'required';
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -78,58 +46,7 @@ export default function AjouterScreen() {
           <Text style={styles.bannerText}>Nouvelle entrée : {meta.listTitle}</Text>
         </View>
 
-        <Field
-          label="Date"
-          required
-          value={date}
-          onChangeText={setDate}
-          placeholder="JJ/MM/AAAA"
-          keyboardType="numbers-and-punctuation"
-          error={errors.date}
-        />
-        {show('km') && (
-          <Field
-            label="Kilométrage (KM)"
-            required={required('km')}
-            value={km}
-            onChangeText={setKm}
-            placeholder="ex : 95000"
-            keyboardType="numeric"
-            error={errors.km}
-          />
-        )}
-        {show('note') && (
-          <Field
-            label={type === 'kilometrage' ? 'Remarque' : 'Description'}
-            required={required('note')}
-            value={note}
-            onChangeText={setNote}
-            placeholder={type === 'reparation' ? 'ex : Vidange, freins…' : 'ex : Assurance, lavage…'}
-            error={errors.note}
-          />
-        )}
-        {show('amount') && (
-          <Field
-            label="Montant (DH)"
-            required={required('amount')}
-            value={amount}
-            onChangeText={setAmount}
-            placeholder="ex : 600"
-            keyboardType="decimal-pad"
-            error={errors.amount}
-          />
-        )}
-        {show('liters') && (
-          <Field
-            label="Quantité (L)"
-            required={required('liters')}
-            value={liters}
-            onChangeText={setLiters}
-            placeholder="ex : 40"
-            keyboardType="decimal-pad"
-            error={errors.liters}
-          />
-        )}
+        <LogFields draft={draft} errors={errors} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
 
         <PrimaryButton title={saving ? 'Enregistrement…' : 'Enregistrer'} onPress={save} />
       </ScrollView>

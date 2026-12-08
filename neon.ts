@@ -16,6 +16,8 @@ export default defineConfig({
         BETTER_AUTH_SECRET: { value: process.env.BETTER_AUTH_SECRET, required: true },
         // Lets the app sign in from Expo Go during development. Set to "false" before publishing.
         ALLOW_EXPO_GO: "true",
+        // Voice logging (speech-to-text + extraction). Put the key in .env.local, never in git.
+        OPENAI_API_KEY: { value: process.env.OPENAI_API_KEY, required: true },
       },
     },
   },
