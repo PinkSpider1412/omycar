@@ -1,7 +1,7 @@
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Field, parseNumber, PrimaryButton } from '@/components/form';
 import { Colors } from '@/constants/theme';
@@ -22,8 +22,10 @@ export default function AjouterScreen() {
   const [liters, setLiters] = useState('');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<Errors>({});
+  const [saving, setSaving] = useState(false);
 
-  const save = () => {
+  const save = async () => {
+    if (saving) return;
     const next: Errors = {};
     const isoDate = parseFR(date);
     if (!isoDate) next.date = 'Date invalide (JJ/MM/AAAA)';
@@ -44,15 +46,22 @@ export default function AjouterScreen() {
     setErrors(next);
     if (Object.keys(next).length > 0 || !isoDate) return;
 
-    addLog({
-      type,
-      date: isoDate,
-      km: kmValue,
-      amount: amountValue,
-      liters: litersValue,
-      note: meta.fields.note === 'hidden' ? undefined : note.trim() || undefined,
-    });
-    router.back();
+    setSaving(true);
+    try {
+      await addLog({
+        type,
+        date: isoDate,
+        km: kmValue,
+        amount: amountValue,
+        liters: litersValue,
+        note: meta.fields.note === 'hidden' ? undefined : note.trim() || undefined,
+      });
+      router.back();
+    } catch (e) {
+      Alert.alert('Enregistrement impossible', e instanceof Error ? e.message : 'Réessayez.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const show = (key: keyof typeof meta.fields) => meta.fields[key] !== 'hidden';
@@ -122,7 +131,7 @@ export default function AjouterScreen() {
           />
         )}
 
-        <PrimaryButton title="Enregistrer" onPress={save} />
+        <PrimaryButton title={saving ? 'Enregistrement…' : 'Enregistrer'} onPress={save} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

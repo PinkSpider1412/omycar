@@ -12,19 +12,42 @@ import { FUEL_TYPES, useCarStore, type Car, type User } from '@/store/car-store'
 export default function ProfilScreen() {
   const { user, signOut, car, logs, updateCar } = useCarStore();
   const [draft, setDraft] = useState<Car>(car);
+  const [saving, setSaving] = useState(false);
   const set = (patch: Partial<Car>) => setDraft((d) => ({ ...d, ...patch }));
+
+  // The car arrives from the server after this screen may already be mounted:
+  // reset the form whenever the saved car changes.
+  const [syncedCar, setSyncedCar] = useState(car);
+  if (car !== syncedCar) {
+    setSyncedCar(car);
+    setDraft(car);
+  }
 
   const totalSpent = logs.reduce((sum, l) => sum + (l.amount ?? 0), 0);
   const lastKm = Math.max(0, ...logs.map((l) => l.km ?? 0));
 
-  const save = () => {
+  const save = async () => {
+    if (saving) return;
     if (!draft.brand.trim() || !draft.model.trim()) {
       Alert.alert('Informations manquantes', 'La marque et le modèle sont obligatoires.');
       return;
     }
-    updateCar({ ...draft, brand: draft.brand.trim(), model: draft.model.trim() });
-    Alert.alert('Enregistré', 'Les informations de votre voiture ont été mises à jour.');
+    setSaving(true);
+    try {
+      await updateCar({ ...draft, brand: draft.brand.trim(), model: draft.model.trim() });
+      Alert.alert('Enregistré', 'Les informations de votre voiture ont été mises à jour.');
+    } catch (e) {
+      Alert.alert('Enregistrement impossible', e instanceof Error ? e.message : 'Réessayez.');
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const confirmSignOut = () =>
+    Alert.alert('Se déconnecter', 'Voulez-vous vous déconnecter ?', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Se déconnecter', style: 'destructive', onPress: () => void signOut() },
+    ]);
 
   return (
     <View style={styles.container}>
@@ -63,9 +86,9 @@ export default function ProfilScreen() {
             autoCapitalize="characters"
           />
 
-          <PrimaryButton title="Enregistrer" onPress={save} />
+          <PrimaryButton title={saving ? 'Enregistrement…' : 'Enregistrer'} onPress={save} />
 
-          <Pressable onPress={signOut} style={({ pressed }) => [styles.logout, pressed && { opacity: 0.6 }]}>
+          <Pressable onPress={confirmSignOut} style={({ pressed }) => [styles.logout, pressed && { opacity: 0.6 }]}>
             <Ionicons name="log-out-outline" size={20} color={Colors.danger} />
             <Text style={styles.logoutText}>Se déconnecter</Text>
           </Pressable>
@@ -76,8 +99,7 @@ export default function ProfilScreen() {
 }
 
 function accountLabel(user: User): string {
-  if (user.provider === 'email') return `${user.name} · ${user.email}`;
-  return `Connecté avec ${user.provider === 'google' ? 'Google' : 'Apple'}`;
+  return `${user.name} · ${user.email}`;
 }
 
 function Stat({ label, value }: { label: string; value: string }) {

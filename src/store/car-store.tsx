@@ -1,6 +1,8 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 import { Colors } from '@/constants/theme';
+import { api } from '@/lib/api';
+import { authClient } from '@/lib/auth-client';
 
 export type LogType = 'kilometrage' | 'carburant' | 'reparation' | 'depense';
 export type FuelType = 'Diesel' | 'Essence' | 'Hybride' | 'Électrique';
@@ -71,59 +73,119 @@ export const LOG_META: Record<
 
 export const LOG_TYPES = Object.keys(LOG_META) as LogType[];
 
-// Sample data so the screens and charts are not empty on first launch.
-// Data lives in memory only: it resets when the app reloads.
-const SAMPLE_CAR: Car = {
-  brand: 'Hyundai',
-  model: 'Accent',
-  fuel: 'Diesel',
-  year: '2018',
-  plate: '',
-};
+const EMPTY_CAR: Car = { brand: '', model: '', fuel: 'Diesel', year: '', plate: '' };
 
-const SAMPLE_LOGS: LogEntry[] = [
-  { id: 's1', type: 'kilometrage', date: '2026-08-26', km: 90000 },
-  { id: 's2', type: 'carburant', date: '2026-09-02', km: 91200, amount: 500, liters: 33 },
-  { id: 's3', type: 'reparation', date: '2026-09-09', km: 92100, amount: 1300, note: 'Vidange + filtres' },
-  { id: 's4', type: 'carburant', date: '2026-09-28', km: 95000, amount: 600, liters: 40 },
-  { id: 's5', type: 'depense', date: '2026-10-05', amount: 350, note: 'Assurance (mensualité)' },
-  { id: 's6', type: 'carburant', date: '2026-10-14', km: 96800, amount: 600, liters: 40 },
-  { id: 's7', type: 'kilometrage', date: '2026-11-03', km: 98500 },
-  { id: 's8', type: 'carburant', date: '2026-11-20', km: 99400, amount: 550, liters: 36 },
-];
-
-export type AuthProvider = 'google' | 'apple' | 'email';
-export type User = { provider: AuthProvider; name?: string; email?: string };
+export type User = { id: string; name: string; email: string };
 
 type CarStore = {
+  /** Signed-in user, from the Better Auth session (null when signed out). */
   user: User | null;
-  /** Mock sign-in: no real authentication yet. */
-  signIn: (user: User) => void;
-  signOut: () => void;
+  /** True while the saved session is being restored at app start. */
+  sessionPending: boolean;
+  /** True while the user's car and logs are loading from the API. */
+  dataLoading: boolean;
+  /** Error from the last data load, if any. */
+  dataError: string | null;
+  /**
+   * True when the signed-in user has no car saved yet (show onboarding),
+   * false when they do, null while that is still unknown (first load).
+   */
+  needsOnboarding: boolean | null;
+  reload: () => void;
+  signOut: () => Promise<void>;
   car: Car;
   logs: LogEntry[];
-  updateCar: (car: Car) => void;
-  addLog: (log: Omit<LogEntry, 'id'>) => void;
-  removeLog: (id: string) => void;
+  /** These save to the API and throw an ApiError if the server refuses. */
+  updateCar: (car: Car) => Promise<void>;
+  addLog: (log: Omit<LogEntry, 'id'>) => Promise<void>;
+  removeLog: (id: string) => Promise<void>;
+};
+
+type Loaded = {
+  userId: string;
+  reloadKey: number;
+  /** Whether a car is saved on the server; null if the first load failed. */
+  hasCar: boolean | null;
+  car: Car;
+  logs: LogEntry[];
+  error: string | null;
 };
 
 const CarContext = createContext<CarStore | null>(null);
 
 export function CarProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [car, setCar] = useState<Car>(SAMPLE_CAR);
-  const [logs, setLogs] = useState<LogEntry[]>(SAMPLE_LOGS);
+  const { data: session, isPending } = authClient.useSession();
+  const user: User | null = session?.user
+    ? { id: session.user.id, name: session.user.name, email: session.user.email }
+    : null;
+  const userId = user?.id ?? null;
+
+  const [reloadKey, setReloadKey] = useState(0);
+  // Server data, tagged with the user and load it belongs to, so data from a
+  // previous account is never shown after switching users.
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+
+  useEffect(() => {
+    if (!userId) return;
+    let cancelled = false;
+    api
+      .getData()
+      .then((data) => {
+        if (!cancelled)
+          setLoaded({
+            userId,
+            reloadKey,
+            hasCar: data.car !== null,
+            car: data.car ? { ...EMPTY_CAR, ...data.car } : EMPTY_CAR,
+            logs: data.logs,
+            error: null,
+          });
+      })
+      .catch((e: unknown) => {
+        if (cancelled) return;
+        const error = e instanceof Error ? e.message : 'Erreur de chargement';
+        // Keep what this user already sees; just report the failure.
+        setLoaded((prev) =>
+          prev?.userId === userId
+            ? { ...prev, reloadKey, error }
+            : { userId, reloadKey, hasCar: null, car: EMPTY_CAR, logs: [], error },
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, reloadKey]);
+
+  const current = userId && loaded?.userId === userId ? loaded : null;
+  const upToDate = current?.reloadKey === reloadKey;
+
+  const patch = (fn: (prev: Loaded) => Loaded) => setLoaded((prev) => (prev?.userId === userId ? fn(prev) : prev));
 
   const store: CarStore = {
     user,
-    signIn: setUser,
-    signOut: () => setUser(null),
-    car,
-    logs,
-    updateCar: setCar,
-    addLog: (log) =>
-      setLogs((prev) => [...prev, { ...log, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` }]),
-    removeLog: (id) => setLogs((prev) => prev.filter((l) => l.id !== id)),
+    sessionPending: isPending,
+    dataLoading: !!userId && !upToDate,
+    dataError: upToDate ? current.error : null,
+    // If the first load failed we don't know: open the app (it shows the error + retry).
+    needsOnboarding: current ? current.hasCar === false : null,
+    reload: () => setReloadKey((k) => k + 1),
+    signOut: async () => {
+      await authClient.signOut();
+    },
+    car: current?.car ?? EMPTY_CAR,
+    logs: current?.logs ?? [],
+    updateCar: async (next) => {
+      const { car: saved } = await api.saveCar(next);
+      patch((prev) => ({ ...prev, hasCar: true, car: { ...EMPTY_CAR, ...saved } }));
+    },
+    addLog: async (log) => {
+      const { log: saved } = await api.addLog(log);
+      patch((prev) => ({ ...prev, logs: [...prev.logs, saved] }));
+    },
+    removeLog: async (id) => {
+      await api.deleteLog(id);
+      patch((prev) => ({ ...prev, logs: prev.logs.filter((l) => l.id !== id) }));
+    },
   };
 
   return <CarContext.Provider value={store}>{children}</CarContext.Provider>;
@@ -136,5 +198,6 @@ export function useCarStore(): CarStore {
 }
 
 export function carTitle(car: Car): string {
-  return [car.brand, car.model, car.fuel].filter(Boolean).join(' | ') || 'Ma voiture';
+  const details = [car.brand, car.model, car.fuel].filter(Boolean).join(' | ');
+  return details || 'Ma voiture';
 }

@@ -2,15 +2,23 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Colors } from '@/constants/theme';
-import { useCarStore } from '@/store/car-store';
 
 export default function InscriptionScreen() {
   const insets = useSafeAreaInsets();
-  const { signIn } = useCarStore();
+
+  const comingSoon = (provider: string) =>
+    Alert.alert(
+      'Bientôt disponible',
+      `La connexion avec ${provider} arrive bientôt. En attendant, inscrivez-vous avec votre email.`,
+      [
+        { text: 'Annuler', style: 'cancel' },
+        { text: 'Continuer avec un email', onPress: () => router.push('/inscription-email') },
+      ],
+    );
 
   return (
     <View style={styles.container}>
@@ -30,20 +38,20 @@ export default function InscriptionScreen() {
           Suivez vos pleins, réparations et dépenses, et visualisez l’évolution de votre kilométrage.
         </Text>
 
-        {/* No real authentication yet: these buttons sign in directly. */}
+        {/* Google and Apple need their developer credentials first: email only for now. */}
         <AuthButton
           icon={<Ionicons name="logo-google" size={20} color="#DB4437" />}
           label="Continuer avec Google"
           style={styles.google}
           textColor={Colors.text}
-          onPress={() => signIn({ provider: 'google' })}
+          onPress={() => comingSoon('Google')}
         />
         <AuthButton
           icon={<Ionicons name="logo-apple" size={22} color="#FFFFFF" />}
           label="Continuer avec Apple"
           style={styles.apple}
           textColor="#FFFFFF"
-          onPress={() => signIn({ provider: 'apple' })}
+          onPress={() => comingSoon('Apple')}
         />
 
         <View style={styles.dividerRow}>
@@ -54,7 +62,7 @@ export default function InscriptionScreen() {
 
         <AuthButton
           icon={<Ionicons name="mail-outline" size={20} color="#FFFFFF" />}
-          label="S’inscrire avec un email"
+          label="Continuer avec un email"
           style={styles.email}
           textColor="#FFFFFF"
           onPress={() => router.push('/inscription-email')}
